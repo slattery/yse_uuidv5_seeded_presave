@@ -1,0 +1,16 @@
+{
+  "name": "slattery/yse_uuidv5_seeded_presave",
+  "description": "Assign UUIDv5 to nodes using a field for seed value, with plugin-based extraction and admin UI.",
+  "type": "drupal-module",
+  "require": {
+    "php": ">=8.3",
+    "symfony/uid": "^6.0"
+  },
+  "autoload": {
+    "psr-4": {
+      "Drupal\\yse_uuidv5_seeded_presave\\": "src/"
+    }
+  },
+  "minimum-stability": "stable",
+  "prefer-stable": true
+}

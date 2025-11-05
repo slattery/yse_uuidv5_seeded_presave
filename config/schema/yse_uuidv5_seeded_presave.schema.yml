@@ -1,0 +1,19 @@
+# Per-bundle third_party_settings schema
+node.type.*.third_party.yse_uuidv5_seeded_presave:
+  type: mapping
+  label: 'YSE UUIDv5 Seeded Presave settings'
+  mapping:
+    enabled:
+      type: boolean
+      label: 'Enable UUIDv5 generation'
+    field_name:
+      type: string
+      label: 'Field name for seed value'
+    plugin_id:
+      type: string
+      label: 'Seed extraction plugin ID'
+    plugin_configuration:
+      type: sequence
+      label: 'Plugin configuration'
+      sequence:
+        type: ignore

@@ -1,0 +1,7 @@
+name: 'YSE UUIDv5 Seeded Service'
+type: module
+description: 'Assign UUIDv5 to nodes using a field for seed value, with plugin-based extraction and admin UI.'
+core_version_requirement: '^10 || ^11'
+package: 'Yale School of the Environment'
+dependencies: []
+author: 'Yale School of the Environment'

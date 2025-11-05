@@ -1,0 +1,233 @@
+<?php
+
+/**
+ * @file
+ * YSE UUIDv5 Seeded Service module - Node UUID generation from field values.
+ *
+ * This module provides a configurable system for assigning UUIDv5 identifiers
+ * to nodes on creation, using field values as seed data. Configuration is
+ * per-bundle (per content type), accessible via the content type edit forms.
+ * The plugin-based architecture allows for custom seed extraction logic.
+ */
+
+use Drupal\Core\Form\FormStateInterface;
+use Drupal\Core\Routing\RouteMatchInterface;
+
+/**
+ * Implements hook_help().
+ */
+function yse_uuidv5_seeded_presave_help($route_name, RouteMatchInterface $route_match) {
+  switch ($route_name) {
+    case 'help.page.yse_uuidv5_seeded_presave':
+      return t(
+        '<p>The YSE UUIDv5 Seeded Service module allows you to automatically ' .
+        'assign UUIDv5 identifiers to newly created nodes. The UUID is generated ' .
+        'based on the value of a configurable field on your node.</p>' .
+        '<p>To configure this service per content type, navigate to the content ' .
+        'type edit form and look for the "New Node UUIDv5 Assignment" section ' .
+        'under additional settings.</p>' .
+        '<p>Configuration options include:</p>' .
+        '<ul>' .
+        '<li><strong>Enable</strong>: Whether to generate UUIDs for this content type.</li>' .
+        '<li><strong>Field name</strong>: Which field value to use as the UUID seed.</li>' .
+        '<li><strong>Plugin</strong>: How to extract the seed value from the field.</li>' .
+        '</ul>' .
+        '<p>The plugin system is extensible. You can create custom plugins to ' .
+        'extract seed values from complex field types by implementing the ' .
+        '@UUIDSeed plugin annotation in your module.</p>'
+      );
+  }
+}
+
+/**
+ * Implements hook_form_FORM_ID_alter() for node_type_form.
+ */
+function yse_uuidv5_seeded_presave_form_node_type_form_alter(&$form, FormStateInterface $form_state, $form_id) {
+  /** @var \Drupal\node\NodeTypeInterface $node_type */
+  $node_type = $form_state->getFormObject()->getEntity();
+  $bundle = $node_type->id();
+
+  // Get current settings.
+  $enabled = $node_type->getThirdPartySetting('yse_uuidv5_seeded_presave', 'enabled', FALSE);
+  $field_name = $node_type->getThirdPartySetting('yse_uuidv5_seeded_presave', 'field_name', '');
+  $plugin_id = $node_type->getThirdPartySetting('yse_uuidv5_seeded_presave', 'plugin_id', 'default');
+  $plugin_configuration = $node_type->getThirdPartySetting('yse_uuidv5_seeded_presave', 'plugin_configuration', []);
+
+  // Create vertical tab.
+  $form['yse_uuidv5'] = [
+    '#type' => 'details',
+    '#title' => t('New Node UUIDv5 Assignment'),
+    '#group' => 'additional_settings',
+    '#tree' => TRUE,
+  ];
+
+  $form['yse_uuidv5']['enabled'] = [
+    '#type' => 'checkbox',
+    '#title' => t('Enable automatic UUIDv5 generation'),
+    '#description' => t('When enabled, new nodes of this type will receive a UUIDv5 based on a field value.'),
+    '#default_value' => $enabled,
+  ];
+
+  // Get available fields for this bundle.
+  /** @var \Drupal\yse_uuidv5_seeded_presave\Service\FieldValidationService $field_validator */
+  $field_validator = \Drupal::service('yse_uuidv5_seeded_presave.field_validation');
+  $available_fields = $field_validator->getAvailableFields('node', $bundle);
+
+  $form['yse_uuidv5']['field_name'] = [
+    '#type' => 'select',
+    '#title' => t('UUID seed field'),
+    '#description' => t('Select the field to use as the UUID seed value.'),
+    '#options' => ['' => t('- Select a field -')] + $available_fields,
+    '#default_value' => $field_name,
+    '#states' => [
+      'visible' => [
+        ':input[name="yse_uuidv5[enabled]"]' => ['checked' => TRUE],
+      ],
+      'required' => [
+        ':input[name="yse_uuidv5[enabled]"]' => ['checked' => TRUE],
+      ],
+    ],
+    '#ajax' => [
+      'callback' => 'yse_uuidv5_seeded_presave_plugin_config_ajax',
+      'wrapper' => 'plugin-config-wrapper',
+      'event' => 'change',
+    ],
+  ];
+
+  // Get plugin manager.
+  /** @var \Drupal\yse_uuidv5_seeded_presave\Plugin\UUIDSeed\UUIDSeedManager $plugin_manager */
+  $plugin_manager = \Drupal::service('plugin.manager.yse_uuidv5_seeded_presave_uuid_seed');
+
+  // Build plugin options.
+  $plugin_options = [];
+  foreach ($plugin_manager->getDefinitions() as $id => $definition) {
+    $plugin_options[$id] = $definition['label']->render();
+  }
+
+  $form['yse_uuidv5']['plugin_id'] = [
+    '#type' => 'select',
+    '#title' => t('Seed extraction plugin'),
+    '#description' => t('The plugin used to extract the seed value from the field.'),
+    '#options' => $plugin_options,
+    '#default_value' => $plugin_id,
+    '#states' => [
+      'visible' => [
+        ':input[name="yse_uuidv5[enabled]"]' => ['checked' => TRUE],
+      ],
+    ],
+    '#ajax' => [
+      'callback' => 'yse_uuidv5_seeded_presave_plugin_config_ajax',
+      'wrapper' => 'plugin-config-wrapper',
+      'event' => 'change',
+    ],
+  ];
+
+  // Plugin configuration subform (AJAX container).
+  $form['yse_uuidv5']['plugin_configuration'] = [
+    '#type' => 'container',
+    '#prefix' => '<div id="plugin-config-wrapper">',
+    '#suffix' => '</div>',
+    '#tree' => TRUE,
+  ];
+
+  // Load plugin configuration form.
+  $current_plugin_id = $form_state->getValue(['yse_uuidv5', 'plugin_id']) ?? $plugin_id;
+  if (!empty($current_plugin_id)) {
+    try {
+      $plugin = $plugin_manager->createInstance($current_plugin_id, $plugin_configuration);
+      $form['yse_uuidv5']['plugin_configuration']['config'] = $plugin->buildConfigurationForm([], $form_state);
+    } catch (\Exception $e) {
+      \Drupal::logger('yse_uuidv5_seeded_presave')->error('Failed to load plugin configuration: @message', [
+        '@message' => $e->getMessage(),
+      ]);
+    }
+  }
+
+  // Add custom validation.
+  $form['#validate'][] = 'yse_uuidv5_seeded_presave_node_type_form_validate';
+
+  // Add custom submit handler.
+  $form['actions']['submit']['#submit'][] = 'yse_uuidv5_seeded_presave_node_type_form_submit';
+}
+
+/**
+ * AJAX callback for plugin configuration.
+ */
+function yse_uuidv5_seeded_presave_plugin_config_ajax(array &$form, FormStateInterface $form_state) {
+  return $form['yse_uuidv5']['plugin_configuration'];
+}
+
+/**
+ * Validation handler for node type form.
+ */
+function yse_uuidv5_seeded_presave_node_type_form_validate(array &$form, FormStateInterface $form_state) {
+  $values = $form_state->getValue('yse_uuidv5');
+
+  if (empty($values['enabled'])) {
+    return; // Not enabled, skip validation.
+  }
+
+  $field_name = $values['field_name'] ?? '';
+  if (empty($field_name)) {
+    $form_state->setErrorByName('yse_uuidv5][field_name', t('You must select a field when UUIDv5 generation is enabled.'));
+    return;
+  }
+
+  // Validate field using service.
+  /** @var \Drupal\node\NodeTypeInterface $node_type */
+  $node_type = $form_state->getFormObject()->getEntity();
+  $bundle = $node_type->id();
+
+  /** @var \Drupal\yse_uuidv5_seeded_presave\Service\FieldValidationService $field_validator */
+  $field_validator = \Drupal::service('yse_uuidv5_seeded_presave.field_validation');
+  $validation = $field_validator->validateField('node', $bundle, $field_name);
+
+  if (!$validation['valid']) {
+    foreach ($validation['errors'] as $error) {
+      $form_state->setErrorByName('yse_uuidv5][field_name', $error);
+    }
+  }
+
+  // Validate plugin configuration.
+  $plugin_id = $values['plugin_id'] ?? 'default';
+  /** @var \Drupal\yse_uuidv5_seeded_presave\Plugin\UUIDSeed\UUIDSeedManager $plugin_manager */
+  $plugin_manager = \Drupal::service('plugin.manager.yse_uuidv5_seeded_presave_uuid_seed');
+
+  try {
+    $plugin = $plugin_manager->createInstance($plugin_id);
+    $plugin->validateConfigurationForm($form['yse_uuidv5']['plugin_configuration']['config'], $form_state);
+  } catch (\Exception $e) {
+    $form_state->setErrorByName('yse_uuidv5][plugin_id', t('Plugin validation failed: @message', [
+      '@message' => $e->getMessage(),
+    ]));
+  }
+}
+
+/**
+ * Submit handler for node type form.
+ */
+function yse_uuidv5_seeded_presave_node_type_form_submit(array &$form, FormStateInterface $form_state) {
+  /** @var \Drupal\node\NodeTypeInterface $node_type */
+  $node_type = $form_state->getFormObject()->getEntity();
+  $values = $form_state->getValue('yse_uuidv5');
+
+  // Save third party settings.
+  $node_type->setThirdPartySetting('yse_uuidv5_seeded_presave', 'enabled', !empty($values['enabled']));
+  $node_type->setThirdPartySetting('yse_uuidv5_seeded_presave', 'field_name', $values['field_name'] ?? '');
+  $node_type->setThirdPartySetting('yse_uuidv5_seeded_presave', 'plugin_id', $values['plugin_id'] ?? 'default');
+
+  // Process plugin configuration.
+  $plugin_id = $values['plugin_id'] ?? 'default';
+  /** @var \Drupal\yse_uuidv5_seeded_presave\Plugin\UUIDSeed\UUIDSeedManager $plugin_manager */
+  $plugin_manager = \Drupal::service('plugin.manager.yse_uuidv5_seeded_presave_uuid_seed');
+
+  try {
+    $plugin = $plugin_manager->createInstance($plugin_id);
+    $plugin->submitConfigurationForm($form['yse_uuidv5']['plugin_configuration']['config'], $form_state);
+    $node_type->setThirdPartySetting('yse_uuidv5_seeded_presave', 'plugin_configuration', $plugin->getConfiguration());
+  } catch (\Exception $e) {
+    \Drupal::logger('yse_uuidv5_seeded_presave')->error('Failed to save plugin configuration: @message', [
+      '@message' => $e->getMessage(),
+    ]);
+  }
+}

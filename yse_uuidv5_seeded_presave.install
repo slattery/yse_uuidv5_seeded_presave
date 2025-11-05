@@ -1,0 +1,45 @@
+<?php
+
+/**
+ * @file
+ * Install, update and uninstall functions for the yse_uuidv5_seeded_presave module.
+ */
+
+use Drupal\node\Entity\NodeType;
+
+/**
+ * Migrate global configuration to per-bundle third_party_settings.
+ */
+function yse_uuidv5_seeded_presave_update_10001() {
+  $config = \Drupal::configFactory()->getEditable('yse_uuidv5_seeded_presave.settings');
+
+  // Check if old config exists.
+  if ($config->isNew()) {
+    return t('No legacy configuration found. Skipping migration.');
+  }
+
+  $bundles = $config->get('bundles') ?? [];
+  $field_name = $config->get('field_name');
+  $plugin_id = $config->get('plugin_id') ?? 'default';
+
+  $migrated_count = 0;
+
+  foreach ($bundles as $bundle) {
+    $node_type = NodeType::load($bundle);
+    if ($node_type) {
+      $node_type->setThirdPartySetting('yse_uuidv5_seeded_presave', 'enabled', TRUE);
+      $node_type->setThirdPartySetting('yse_uuidv5_seeded_presave', 'field_name', $field_name);
+      $node_type->setThirdPartySetting('yse_uuidv5_seeded_presave', 'plugin_id', $plugin_id);
+      $node_type->setThirdPartySetting('yse_uuidv5_seeded_presave', 'plugin_configuration', []);
+      $node_type->save();
+      $migrated_count++;
+    }
+  }
+
+  // Delete old config.
+  $config->delete();
+
+  return t('Migrated UUIDv5 settings for @count bundle(s) from global config to per-bundle settings.', [
+    '@count' => $migrated_count,
+  ]);
+}
