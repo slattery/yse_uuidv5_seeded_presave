@@ -30,7 +30,8 @@ class TypedIdentifierSeed extends PluginBase implements UUIDSeedInterface {
    * {@inheritdoc}
    */
   public function getConfiguration() {
-    return $this->configuration;
+    // Always merge with defaults to ensure all keys exist.
+    return $this->configuration + $this->defaultConfiguration();
   }
 
   /**
@@ -143,6 +144,10 @@ class TypedIdentifierSeed extends PluginBase implements UUIDSeedInterface {
   public function submitConfigurationForm(array &$form, FormStateInterface $form_state) {
     $values = $form_state->getValue(['yse_uuidv5', 'plugin_configuration', 'config']);
 
+    \Drupal::logger('yse_uuidv5_seeded_presave')->notice('TypedIdentifierSeed submitConfigurationForm - values: @values', [
+      '@values' => json_encode($values),
+    ]);
+
     $itemtype_weights = [];
     if (isset($values['itemtype_weights'])) {
       foreach ($values['itemtype_weights'] as $itemtype_id => $row) {
@@ -152,6 +157,10 @@ class TypedIdentifierSeed extends PluginBase implements UUIDSeedInterface {
 
     $this->configuration['itemtype_weights'] = $itemtype_weights;
     $this->configuration['exclude_generic'] = !empty($values['exclude_generic']);
+
+    \Drupal::logger('yse_uuidv5_seeded_presave')->notice('TypedIdentifierSeed configuration set: @config', [
+      '@config' => json_encode($this->configuration),
+    ]);
   }
 
   /**

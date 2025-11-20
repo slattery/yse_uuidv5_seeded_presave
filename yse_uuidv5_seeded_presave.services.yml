@@ -5,19 +5,6 @@ services:
       - '@entity_type.manager'
       - '@module_handler'
 
-  yse_uuidv5_seeded_presave.node_uuid_subscriber:
-    class: Drupal\yse_uuidv5_seeded_presave\EventSubscriber\NodeUuidSubscriber
-    arguments:
-      - '@entity_type.manager'
-      - '@plugin.manager.yse_uuidv5_seeded_presave_uuid_seed'
-      - '@logger.factory'
-    tags:
-      - { name: event_subscriber }
-
   plugin.manager.yse_uuidv5_seeded_presave_uuid_seed:
     class: Drupal\yse_uuidv5_seeded_presave\Plugin\UUIDSeed\UUIDSeedManager
-    arguments:
-      - '@module_handler'
-      - '@cache.discovery'
-    tags:
-      - { name: default_plugin_manager }
+    parent: default_plugin_manager
