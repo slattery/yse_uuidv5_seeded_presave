@@ -47,6 +47,7 @@ function yse_uuidv5_seeded_presave_form_node_type_form_alter(&$form, FormStateIn
   /** @var \Drupal\node\NodeTypeInterface $node_type */
   $node_type = $form_state->getFormObject()->getEntity();
   $bundle = $node_type->id();
+  $is_new = $node_type->isNew();
 
   // Get current settings.
   $enabled = $node_type->getThirdPartySetting('yse_uuidv5_seeded_presave', 'enabled', FALSE);
@@ -55,7 +56,7 @@ function yse_uuidv5_seeded_presave_form_node_type_form_alter(&$form, FormStateIn
   $plugin_configuration = $node_type->getThirdPartySetting('yse_uuidv5_seeded_presave', 'plugin_configuration', []);
 
   \Drupal::logger('yse_uuidv5_seeded_presave')->notice('Form load for @bundle - enabled=@enabled field=@field plugin=@plugin config=@config', [
-    '@bundle' => $node_type->id(),
+    '@bundle' => $bundle ?: 'NEW',
     '@enabled' => $enabled ? 'YES' : 'NO',
     '@field' => $field_name ?: 'EMPTY',
     '@plugin' => $plugin_id,
@@ -77,17 +78,21 @@ function yse_uuidv5_seeded_presave_form_node_type_form_alter(&$form, FormStateIn
     '#default_value' => $enabled,
   ];
 
-  // Get available fields for this bundle.
+  // Get available fields for this bundle. New types have no bundle yet, so
+  // skip the field lookup and disable the selector until the type is saved.
   /** @var \Drupal\yse_uuidv5_seeded_presave\Service\FieldValidationService $field_validator */
   $field_validator = \Drupal::service('yse_uuidv5_seeded_presave.field_validation');
-  $available_fields = $field_validator->getAvailableFields('node', $bundle);
+  $available_fields = $is_new ? [] : $field_validator->getAvailableFields('node', $bundle);
 
   $form['yse_uuidv5']['field_name'] = [
     '#type' => 'select',
     '#title' => t('UUID seed field'),
-    '#description' => t('Select the field to use as the UUID seed value.'),
+    '#description' => $is_new
+      ? t('Save the content type first, then return here to select a seed field.')
+      : t('Select the field to use as the UUID seed value.'),
     '#options' => ['' => t('- Select a field -')] + $available_fields,
     '#default_value' => $field_name,
+    '#disabled' => $is_new,
     '#states' => [
       'visible' => [
         ':input[name="yse_uuidv5[enabled]"]' => ['checked' => TRUE],
@@ -182,10 +187,15 @@ function yse_uuidv5_seeded_presave_node_type_form_validate(array &$form, FormSta
     return;
   }
 
-  // Validate field using service.
+  // Validate field using service. New types have no bundle yet; skip validation
+  // since the field selector is disabled and cannot carry a value.
   /** @var \Drupal\node\NodeTypeInterface $node_type */
   $node_type = $form_state->getFormObject()->getEntity();
   $bundle = $node_type->id();
+
+  if (empty($bundle)) {
+    return;
+  }
 
   /** @var \Drupal\yse_uuidv5_seeded_presave\Service\FieldValidationService $field_validator */
   $field_validator = \Drupal::service('yse_uuidv5_seeded_presave.field_validation');

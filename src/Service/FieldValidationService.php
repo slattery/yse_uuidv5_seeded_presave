@@ -139,7 +139,11 @@ class FieldValidationService {
    * @return array
    *   Array of field labels keyed by field name.
    */
-  public function getAvailableFields(string $entity_type_id, string $bundle): array {
+  public function getAvailableFields(string $entity_type_id, ?string $bundle): array {
+    if (empty($bundle)) {
+      return [];
+    }
+
     $field_definitions = \Drupal::service('entity_field.manager')
       ->getFieldDefinitions($entity_type_id, $bundle);
 
