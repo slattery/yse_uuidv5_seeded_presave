@@ -2,7 +2,7 @@
 
 /**
  * @file
- * Install, update and uninstall functions for the yse_uuidv5_seeded_presave module.
+ * Update functions for yse_uuidv5_seeded_presave.
  */
 
 use Drupal\node\Entity\NodeType;

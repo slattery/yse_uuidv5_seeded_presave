@@ -72,7 +72,9 @@ class SettingsFormTest extends SeedTestBase {
     $errors = $this->submit(['plugin_id' => 'default'] + $values);
     $this->assertSame(['The selected plugin does not support field field_ids. Select one of: Typed Identifier Seed.'], array_values($errors));
 
-    FieldConfig::loadByName('node', 'profile', 'field_ids')->setSetting('uniqueness_scope', 'entity')->save();
+    $field = FieldConfig::loadByName('node', 'profile', 'field_ids');
+    $this->assertInstanceOf(FieldConfig::class, $field);
+    $field->setSetting('uniqueness_scope', 'entity')->save();
     $errors = $this->submit($values);
     $this->assertStringContainsString('uniqueness scope', reset($errors));
   }
@@ -90,7 +92,11 @@ class SettingsFormTest extends SeedTestBase {
     $this->assertSame([], $this->submit(['enabled' => TRUE, 'field_name' => 'field_code', 'plugin_id' => 'default']));
     $this->assertSame('field_code', $this->getSettings()['field_name']);
     $this->assertSame('26f1bbd0-2af7-54fa-aeb4-9dd3bb5d9b02', $this->createProfile(['field_code' => 'abc12'])->uuid());
-    $this->assertCount(1, $this->submit(['enabled' => TRUE, 'field_name' => 'field_code', 'plugin_id' => 'typed_identifier']));
+    $this->assertCount(1, $this->submit([
+      'enabled' => TRUE,
+      'field_name' => 'field_code',
+      'plugin_id' => 'typed_identifier',
+    ]));
   }
 
   /**

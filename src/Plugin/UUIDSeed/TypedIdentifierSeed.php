@@ -2,9 +2,11 @@
 
 namespace Drupal\yse_uuidv5_seeded_presave\Plugin\UUIDSeed;
 
+use Drupal\Component\Plugin\PluginManagerInterface;
 use Drupal\Core\Entity\EntityInterface;
 use Drupal\Core\Entity\FieldableEntityInterface;
 use Drupal\Core\Form\FormStateInterface;
+use Drupal\Core\Plugin\ContainerFactoryPluginInterface;
 use Drupal\Core\Plugin\PluginBase;
 use Drupal\Core\StringTranslation\TranslatableMarkup;
 use Drupal\yse_uuidv5_seeded_presave\Attribute\UUIDSeed;
@@ -21,7 +23,40 @@ use Symfony\Component\DependencyInjection\ContainerInterface;
   label: new TranslatableMarkup('Typed Identifier Seed'),
   field_types: ['typed_identifier'],
 )]
-class TypedIdentifierSeed extends PluginBase implements UUIDSeedInterface {
+class TypedIdentifierSeed extends PluginBase implements UUIDSeedInterface, ContainerFactoryPluginInterface {
+
+  /**
+   * Constructs a TypedIdentifierSeed object.
+   *
+   * @param array $configuration
+   *   The settings.
+   * @param string $plugin_id
+   *   The plugin ID.
+   * @param mixed $plugin_definition
+   *   The plugin definition.
+   * @param \Drupal\Component\Plugin\PluginManagerInterface|null $identifierTypeManager
+   *   The identifier types, or NULL if Typed Identifier is not installed.
+   */
+  final public function __construct(
+    array $configuration,
+    $plugin_id,
+    $plugin_definition,
+    protected ?PluginManagerInterface $identifierTypeManager,
+  ) {
+    parent::__construct($configuration, $plugin_id, $plugin_definition);
+  }
+
+  /**
+   * {@inheritdoc}
+   */
+  public static function create(ContainerInterface $container, array $configuration, $plugin_id, $plugin_definition): static {
+    return new static(
+      $configuration,
+      $plugin_id,
+      $plugin_definition,
+      $container->get('plugin.manager.typed_identifier.identifier_type', ContainerInterface::NULL_ON_INVALID_REFERENCE),
+    );
+  }
 
   /**
    * {@inheritdoc}
@@ -147,7 +182,6 @@ class TypedIdentifierSeed extends PluginBase implements UUIDSeedInterface {
 
     $this->configuration['itemtype_weights'] = $itemtype_weights;
     $this->configuration['exclude_generic'] = !empty($values['exclude_generic']);
-
   }
 
   /**
@@ -206,10 +240,8 @@ class TypedIdentifierSeed extends PluginBase implements UUIDSeedInterface {
    *   Identifier module is not installed.
    */
   protected function getItemtypes(): array {
-    // The module is optional, so its service can't be injected.
-    $manager = \Drupal::getContainer()->get('plugin.manager.typed_identifier.identifier_type', ContainerInterface::NULL_ON_INVALID_REFERENCE);
     $itemtypes = [];
-    foreach ($manager?->getDefinitions() ?? [] as $id => $definition) {
+    foreach ($this->identifierTypeManager?->getDefinitions() ?? [] as $id => $definition) {
       $itemtypes[$id] = ['id' => $id, 'label' => $definition['label'] ?? $id];
     }
     return $itemtypes;

@@ -36,7 +36,8 @@ class TypedIdentifierSeedTest extends SeedTestBase {
   public function testWeights(): void {
     $this->configure(['plugin_configuration' => ['itemtype_weights' => ['netid' => 0, 'orcid' => -1]]]);
     // The seed is the identifier as it is stored, not as it was entered.
-    $node = $this->createProfile(['field_ids' => $this->ids(['netid', 'abc12'], ['orcid', 'https://orcid.org/0000-0002-1825-0097'])]);
+    $ids = $this->ids(['netid', 'abc12'], ['orcid', 'https://orcid.org/0000-0002-1825-0097']);
+    $node = $this->createProfile(['field_ids' => $ids]);
     $this->assertSame(self::ORCID, $node->uuid());
     // Types without a weight come last.
     $node = $this->createProfile(['field_ids' => $this->ids(['upi', '12345678'], ['netid', 'abc12'])]);
