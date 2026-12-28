@@ -2,161 +2,100 @@
 
 namespace Drupal\yse_uuidv5_seeded_presave\Service;
 
-use Drupal\Core\Entity\EntityTypeManagerInterface;
-use Drupal\Core\Extension\ModuleHandlerInterface;
-use Drupal\field\Entity\FieldConfig;
-use Drupal\field\Entity\FieldStorageConfig;
+use Drupal\Core\Entity\EntityFieldManagerInterface;
+use Drupal\Core\Field\FieldDefinitionInterface;
+use Drupal\Core\StringTranslation\StringTranslationTrait;
+use Drupal\yse_uuidv5_seeded_presave\Plugin\UUIDSeed\UUIDSeedManager;
 
 /**
- * Service for validating field configurations.
+ * Checks which fields can be used as the seed of a UUID.
  */
 class FieldValidationService {
 
-  /**
-   * Constructs a FieldValidationService object.
-   *
-   * @param \Drupal\Core\Entity\EntityTypeManagerInterface $entityTypeManager
-   *   The entity type manager.
-   * @param \Drupal\Core\Extension\ModuleHandlerInterface $moduleHandler
-   *   The module handler.
-   */
+  use StringTranslationTrait;
+
   public function __construct(
-    protected EntityTypeManagerInterface $entityTypeManager,
-    protected ModuleHandlerInterface $moduleHandler,
+    protected EntityFieldManagerInterface $entityFieldManager,
+    protected UUIDSeedManager $seedManager,
   ) {}
 
   /**
-   * Validates a field for use as UUID seed.
+   * Checks whether a field and a plugin can be used together for seeds.
    *
    * @param string $entity_type_id
-   *   The entity type ID (e.g., 'node').
+   *   The entity type ID, such as "node".
    * @param string $bundle
-   *   The bundle ID.
+   *   The bundle.
    * @param string $field_name
-   *   The field machine name.
+   *   The machine name of the field.
+   * @param string|null $plugin_id
+   *   (optional) The seed plugin. By default, any plugin is enough.
    *
    * @return array
-   *   Array with 'valid' => bool and 'errors' => array of error messages.
+   *   An array with 'valid' (a boolean) and 'errors' (a list of messages).
    */
-  public function validateField(string $entity_type_id, string $bundle, string $field_name): array {
+  public function validateField(string $entity_type_id, string $bundle, string $field_name, ?string $plugin_id = NULL): array {
     $errors = [];
-
-    // Check field storage exists.
-    $field_storage = FieldStorageConfig::loadByName($entity_type_id, $field_name);
-    if (!$field_storage) {
-      $errors[] = t('Field %field does not exist.', ['%field' => $field_name]);
-      return ['valid' => FALSE, 'errors' => $errors];
+    $field = $this->getFields($entity_type_id, $bundle)[$field_name] ?? NULL;
+    if (!$field) {
+      $errors[] = $this->t('Field %field is not attached to this bundle.', ['%field' => $field_name]);
     }
-
-    // Check field is attached to bundle.
-    $field_config = FieldConfig::loadByName($entity_type_id, $bundle, $field_name);
-    if (!$field_config) {
-      $errors[] = t('Field %field is not attached to this bundle.', ['%field' => $field_name]);
-      return ['valid' => FALSE, 'errors' => $errors];
-    }
-
-    // Validate uniqueness requirements.
-    $field_type = $field_storage->getType();
-    $uniqueness_valid = $this->validateUniqueness($field_config, $field_type);
-
-    if (!$uniqueness_valid['valid']) {
-      $errors = array_merge($errors, $uniqueness_valid['errors']);
-    }
-
-    return [
-      'valid' => empty($errors),
-      'errors' => $errors,
-      'field_type' => $field_type,
-    ];
-  }
-
-  /**
-   * Validates uniqueness requirements for a field.
-   *
-   * @param \Drupal\field\Entity\FieldConfig $field_config
-   *   The field configuration.
-   * @param string $field_type
-   *   The field type.
-   *
-   * @return array
-   *   Array with 'valid' => bool and 'errors' => array.
-   */
-  protected function validateUniqueness(FieldConfig $field_config, string $field_type): array {
-    $errors = [];
-
-    // Check typed_identifier field with bundle scope.
-    if ($field_type === 'typed_identifier') {
-      $settings = $field_config->getSettings();
-      $uniqueness_scope = $settings['uniqueness_scope'] ?? 'entity';
-
-      if ($uniqueness_scope === 'bundle') {
-        return ['valid' => TRUE, 'errors' => []];
+    else {
+      $plugins = $this->seedManager->getPluginsByFieldType($field->getType());
+      if (!$plugins) {
+        $errors[] = $this->t('Field %field has a type that can not be used as a seed.', ['%field' => $field_name]);
       }
-
-      $errors[] = t('The typed_identifier field must have uniqueness_scope set to "bundle".');
-    }
-
-    // Check field_validation module.
-    if ($this->moduleHandler->moduleExists('field_validation')) {
-      if ($this->hasUniqueBundleValidation($field_config)) {
-        return ['valid' => TRUE, 'errors' => []];
+      elseif ($plugin_id !== NULL && !isset($plugins[$plugin_id])) {
+        $errors[] = $this->t('The selected plugin does not support field %field. Select one of: @plugins.', [
+          '%field' => $field_name,
+          '@plugins' => implode(', ', array_column($plugins, 'label')),
+        ]);
+      }
+      if ($field->getType() === 'typed_identifier' && $field->getSetting('uniqueness_scope') !== 'bundle') {
+        $errors[] = $this->t('The uniqueness scope of field %field must be "Bundle". Change it in the settings of the field.', ['%field' => $field_name]);
       }
     }
-
-    // If we get here, neither condition passed.
-    if ($field_type !== 'typed_identifier') {
-      $errors[] = t('Field must either be a typed_identifier with bundle scope, or have field_validation unique rule with bundle scope.');
-    }
-
-    return ['valid' => empty($errors), 'errors' => $errors];
+    return ['valid' => !$errors, 'errors' => $errors];
   }
 
   /**
-   * Checks if field has unique bundle validation rule.
+   * Returns the fields that a seed plugin supports.
    *
-   * @param \Drupal\field\Entity\FieldConfig $field_config
-   *   The field configuration.
+   * @param string $entity_type_id
+   *   The entity type ID.
+   * @param string|null $bundle
+   *   The bundle, or NULL if it has not been saved yet.
    *
-   * @return bool
-   *   TRUE if field has unique bundle validation.
+   * @return string[]
+   *   The labels, keyed by field name.
    */
-  protected function hasUniqueBundleValidation(FieldConfig $field_config): bool {
-    // TODO: Implement field_validation module integration.
-    // This requires loading FieldValidationRuleSet entities and checking
-    // for unique_field_validation_rule with scope = 'bundle'.
-    // For now, return FALSE as placeholder.
-    return FALSE;
+  public function getAvailableFields(string $entity_type_id, ?string $bundle): array {
+    if ($bundle === NULL || $bundle === '') {
+      return [];
+    }
+    $fields = array_filter(
+      $this->getFields($entity_type_id, $bundle),
+      fn (FieldDefinitionInterface $field): bool => (bool) $this->seedManager->getPluginsByFieldType($field->getType()),
+    );
+    return array_map(fn (FieldDefinitionInterface $field): string => $field->getLabel() . ' (' . $field->getName() . ')', $fields);
   }
 
   /**
-   * Gets all available fields for an entity bundle.
+   * Returns the fields of a bundle, without base fields such as the title.
    *
    * @param string $entity_type_id
    *   The entity type ID.
    * @param string $bundle
-   *   The bundle ID.
+   *   The bundle.
    *
-   * @return array
-   *   Array of field labels keyed by field name.
+   * @return \Drupal\Core\Field\FieldDefinitionInterface[]
+   *   The fields, keyed by name.
    */
-  public function getAvailableFields(string $entity_type_id, ?string $bundle): array {
-    if (empty($bundle)) {
-      return [];
-    }
-
-    $field_definitions = \Drupal::service('entity_field.manager')
-      ->getFieldDefinitions($entity_type_id, $bundle);
-
-    $fields = [];
-    foreach ($field_definitions as $field_name => $field_definition) {
-      // Skip base fields (nid, uuid, etc.).
-      if ($field_definition->getFieldStorageDefinition()->isBaseField()) {
-        continue;
-      }
-      $fields[$field_name] = $field_definition->getLabel() . ' (' . $field_name . ')';
-    }
-
-    return $fields;
+  protected function getFields(string $entity_type_id, string $bundle): array {
+    return array_filter(
+      $this->entityFieldManager->getFieldDefinitions($entity_type_id, $bundle),
+      fn (FieldDefinitionInterface $field): bool => !$field->getFieldStorageDefinition()->isBaseField(),
+    );
   }
 
 }

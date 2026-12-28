@@ -2,29 +2,61 @@
 
 namespace Drupal\yse_uuidv5_seeded_presave\Plugin\UUIDSeed;
 
+use Drupal\Component\Plugin\PluginManagerInterface;
 use Drupal\Core\Entity\EntityInterface;
+use Drupal\Core\Entity\FieldableEntityInterface;
 use Drupal\Core\Form\FormStateInterface;
+use Drupal\Core\Plugin\ContainerFactoryPluginInterface;
 use Drupal\Core\Plugin\PluginBase;
-use Drupal\yse_uuidv5_seeded_presave\Annotation\UUIDSeed;
+use Drupal\Core\StringTranslation\TranslatableMarkup;
+use Drupal\yse_uuidv5_seeded_presave\Attribute\UUIDSeed;
+use Symfony\Component\DependencyInjection\ContainerInterface;
 
 /**
- * Typed Identifier seed plugin.
+ * Uses one identifier of a Typed Identifier field as the seed.
  *
- * When using module yse_uuidv5_seeded_presave, allow seed to be sourced
- * from a properly configured typed identifier field.
- *
- * Extracts seed values from typed_identifier fields using weighted
- * itemtype priority. Supports custom itemtype ranking for seed selection.
- *
- * TODO: Move to submodule that lists both modules as dependencies
- *
- * @UUIDSeed(
- *   id = "typed_identifier",
- *   label = @Translation("Typed Identifier Seed"),
- *   field_types = {"typed_identifier"}
- * )
+ * The weights of the identifier types decide which one. The type itself is not
+ * part of the seed.
  */
-class TypedIdentifierSeed extends PluginBase implements UUIDSeedInterface {
+#[UUIDSeed(
+  id: 'typed_identifier',
+  label: new TranslatableMarkup('Typed Identifier Seed'),
+  field_types: ['typed_identifier'],
+)]
+class TypedIdentifierSeed extends PluginBase implements UUIDSeedInterface, ContainerFactoryPluginInterface {
+
+  /**
+   * Constructs a TypedIdentifierSeed object.
+   *
+   * @param array $configuration
+   *   The settings.
+   * @param string $plugin_id
+   *   The plugin ID.
+   * @param mixed $plugin_definition
+   *   The plugin definition.
+   * @param \Drupal\Component\Plugin\PluginManagerInterface|null $identifierTypeManager
+   *   The identifier types, or NULL if Typed Identifier is not installed.
+   */
+  final public function __construct(
+    array $configuration,
+    $plugin_id,
+    $plugin_definition,
+    protected ?PluginManagerInterface $identifierTypeManager,
+  ) {
+    parent::__construct($configuration, $plugin_id, $plugin_definition);
+  }
+
+  /**
+   * {@inheritdoc}
+   */
+  public static function create(ContainerInterface $container, array $configuration, $plugin_id, $plugin_definition): static {
+    return new static(
+      $configuration,
+      $plugin_id,
+      $plugin_definition,
+      $container->get('plugin.manager.typed_identifier.identifier_type', ContainerInterface::NULL_ON_INVALID_REFERENCE),
+    );
+  }
 
   /**
    * {@inheritdoc}
@@ -61,15 +93,12 @@ class TypedIdentifierSeed extends PluginBase implements UUIDSeedInterface {
       '#markup' => $this->t('Configure which identifier types to use as seeds and their priority order. Lower weights are checked first.'),
     ];
 
-    // Get enabled itemtypes from field settings.
-    // Note: This is context-dependent and would need to be passed via form_state
-    // or retrieved from the entity/bundle being configured.
-    $enabled_itemtypes = $this->getEnabledItemtypes($form_state);
+    $enabled_itemtypes = $this->getItemtypes();
 
     if (empty($enabled_itemtypes)) {
       $form['warning'] = [
         '#markup' => '<div class="messages messages--warning">' .
-          $this->t('No identifier types are enabled for this field. Configure the field settings first.') .
+          $this->t('No identifier types are available. Install the Typed Identifier module first.') .
           '</div>',
       ];
       return $form;
@@ -144,10 +173,6 @@ class TypedIdentifierSeed extends PluginBase implements UUIDSeedInterface {
   public function submitConfigurationForm(array &$form, FormStateInterface $form_state) {
     $values = $form_state->getValue(['yse_uuidv5', 'plugin_configuration', 'config']);
 
-    \Drupal::logger('yse_uuidv5_seeded_presave')->notice('TypedIdentifierSeed submitConfigurationForm - values: @values', [
-      '@values' => json_encode($values),
-    ]);
-
     $itemtype_weights = [];
     if (isset($values['itemtype_weights'])) {
       foreach ($values['itemtype_weights'] as $itemtype_id => $row) {
@@ -157,17 +182,13 @@ class TypedIdentifierSeed extends PluginBase implements UUIDSeedInterface {
 
     $this->configuration['itemtype_weights'] = $itemtype_weights;
     $this->configuration['exclude_generic'] = !empty($values['exclude_generic']);
-
-    \Drupal::logger('yse_uuidv5_seeded_presave')->notice('TypedIdentifierSeed configuration set: @config', [
-      '@config' => json_encode($this->configuration),
-    ]);
   }
 
   /**
    * {@inheritdoc}
    */
   public function getSeed(EntityInterface $entity, string $field_name): ?string {
-    if (!$entity->hasField($field_name) || $entity->get($field_name)->isEmpty()) {
+    if (!$entity instanceof FieldableEntityInterface || !$entity->hasField($field_name)) {
       return NULL;
     }
 
@@ -212,40 +233,18 @@ class TypedIdentifierSeed extends PluginBase implements UUIDSeedInterface {
   }
 
   /**
-   * Gets enabled itemtypes from field configuration.
+   * Returns all identifier types, also those that the field does not allow.
    *
-   * @param \Drupal\Core\Form\FormStateInterface $form_state
-   *   The form state.
-   *
-   * @return array
-   *   Array of enabled itemtypes with id and label.
+   * @return array[]
+   *   Arrays with the 'id' and 'label', keyed by ID. Empty if the Typed
+   *   Identifier module is not installed.
    */
-  protected function getEnabledItemtypes(FormStateInterface $form_state): array {
-    // This is a simplified implementation.
-    // In practice, you'd need to:
-    // 1. Get the bundle from form_state
-    // 2. Get the field_name from form_state
-    // 3. Load the field config
-    // 4. Read allowed_identifier_types setting
-    // 5. Load plugin manager and get labels
-
-    // For now, return all available types from plugin manager.
-    if (\Drupal::hasService('plugin.manager.typed_identifier.identifier_type')) {
-      $plugin_manager = \Drupal::service('plugin.manager.typed_identifier.identifier_type');
-      $definitions = $plugin_manager->getDefinitions();
-
-      $itemtypes = [];
-      foreach ($definitions as $id => $definition) {
-        $itemtypes[$id] = [
-          'id' => $id,
-          'label' => $definition['label'] ?? $id,
-        ];
-      }
-
-      return $itemtypes;
+  protected function getItemtypes(): array {
+    $itemtypes = [];
+    foreach ($this->identifierTypeManager?->getDefinitions() ?? [] as $id => $definition) {
+      $itemtypes[$id] = ['id' => $id, 'label' => $definition['label'] ?? $id];
     }
-
-    return [];
+    return $itemtypes;
   }
 
 }

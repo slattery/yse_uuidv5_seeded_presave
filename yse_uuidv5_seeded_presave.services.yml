@@ -1,9 +1,18 @@
 services:
+  logger.channel.yse_uuidv5_seeded_presave:
+    parent: logger.channel_base
+    arguments: ['yse_uuidv5_seeded_presave']
+
+  yse_uuidv5_seeded_presave.generator:
+    class: Drupal\yse_uuidv5_seeded_presave\Service\SeededUuidGenerator
+    autowire: true
+  Drupal\yse_uuidv5_seeded_presave\Service\SeededUuidGenerator: '@yse_uuidv5_seeded_presave.generator'
+
   yse_uuidv5_seeded_presave.field_validation:
     class: Drupal\yse_uuidv5_seeded_presave\Service\FieldValidationService
     arguments:
-      - '@entity_type.manager'
-      - '@module_handler'
+      - '@entity_field.manager'
+      - '@plugin.manager.yse_uuidv5_seeded_presave_uuid_seed'
 
   plugin.manager.yse_uuidv5_seeded_presave_uuid_seed:
     class: Drupal\yse_uuidv5_seeded_presave\Plugin\UUIDSeed\UUIDSeedManager
