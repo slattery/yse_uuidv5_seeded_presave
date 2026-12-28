@@ -1,7 +1,9 @@
 name: 'YSE UUIDv5 Seeded Service'
 type: module
-description: 'Assign UUIDv5 to nodes using a field for seed value, with plugin-based extraction and admin UI.'
-core_version_requirement: '^10 || ^11'
+description: 'Gives new content a UUID that is made from the value of a field.'
 package: 'Yale School of the Environment'
-dependencies: []
-author: 'Yale School of the Environment'
+version: v3.0.0
+core_version_requirement: ^11.5
+dependencies:
+  - drupal:field
+  - drupal:node
