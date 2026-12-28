@@ -1,0 +1,19 @@
+---
+label: 'Making UUIDs from a field'
+top_level: true
+---
+<h2>{% trans %}Goal{% endtrans %}</h2>
+<p>{% trans %}Give new content a UUID that is made from the value of a field, called the seed. The same content type and seed always give the same UUID, on every site.{% endtrans %}</p>
+<h2>{% trans %}Steps{% endtrans %}</h2>
+<ol>
+  <li>{% trans %}In the <em>Manage</em> administrative menu, navigate to <em>Structure</em> &gt; <em>Content types</em> and edit the content type. It must already have the field.{% endtrans %}</li>
+  <li>{% trans %}Under <em>New Node UUIDv5 Assignment</em>, check <em>Enable automatic UUIDv5 generation</em>.{% endtrans %}</li>
+  <li>{% trans %}Select the field. The uniqueness scope of a Typed Identifier field must be <em>Bundle</em>.{% endtrans %}</li>
+  <li>{% trans %}Select the plugin: <em>Typed Identifier Seed</em> for a Typed Identifier field, or <em>Default Field Seed</em> for text, whole numbers and email addresses.{% endtrans %}</li>
+  <li>{% trans %}For identifiers, drag the types into order. The first type that the content has is used.{% endtrans %}</li>
+</ol>
+<h2>{% trans %}Values that were already used{% endtrans %}</h2>
+<p>{% trans %}Two items can not have the same UUID. If a value was already used to create other content, the form shows a message and nothing is saved. Migrations mark the row as failed, record the reason and continue with the next row.{% endtrans %}</p>
+<p>{% trans %}The UUID never changes after the content is created. A value stays in use when it is removed from the content, until that content is deleted.{% endtrans %}</p>
+<h2>{% trans %}Content without a value{% endtrans %}</h2>
+<p>{% trans %}Content without a value in the field gets a normal, random UUID. A warning is logged.{% endtrans %}</p>
