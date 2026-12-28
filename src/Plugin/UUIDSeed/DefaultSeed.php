@@ -3,16 +3,14 @@
 namespace Drupal\yse_uuidv5_seeded_presave\Plugin\UUIDSeed;
 
 use Drupal\Core\Entity\EntityInterface;
+use Drupal\Core\Entity\FieldableEntityInterface;
 use Drupal\Core\Form\FormStateInterface;
 use Drupal\Core\Plugin\PluginBase;
 use Drupal\Core\StringTranslation\TranslatableMarkup;
 use Drupal\yse_uuidv5_seeded_presave\Attribute\UUIDSeed;
 
 /**
- * Default field seed plugin.
- *
- * Extracts seed values from entity fields by concatenating all field values
- * with hyphen separators. Works with single-value and multi-value fields.
+ * Uses the values of a plain field as the seed, joined with hyphens.
  */
 #[UUIDSeed(
   id: 'default',
@@ -71,13 +69,11 @@ class DefaultSeed extends PluginBase implements UUIDSeedInterface {
    * {@inheritdoc}
    */
   public function getSeed(EntityInterface $entity, string $field_name): ?string {
-    if (!$entity->hasField($field_name) || $entity->get($field_name)->isEmpty()) {
+    if (!$entity instanceof FieldableEntityInterface || !$entity->hasField($field_name)) {
       return NULL;
     }
-
-    $field = $entity->get($field_name);
-    $seed_value = implode('-', array_map(fn($item) => (string) $item->value, $field->getValue()));
-    return $seed_value !== '' ? $seed_value : NULL;
+    $seed = implode('-', array_column($entity->get($field_name)->getValue(), 'value'));
+    return $seed !== '' ? $seed : NULL;
   }
 
 }
