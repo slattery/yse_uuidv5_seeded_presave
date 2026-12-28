@@ -1,5 +1,9 @@
 # YSE UUIDv5 Seeded Service - Implementation Guide (v2.0)
 
+> These are old design notes from November 2025, kept for reference. Parts of
+> them are no longer true: there is no event subscriber, and plugins use PHP
+> attributes. See [README.md](../README.md) for how the module works now.
+
 **Status**: v2.0 Implementation Complete
 **Date**: November 2025
 **Version**: 2.0.0-alpha1

@@ -1,9 +1,46 @@
 # Changelog
 
-All notable changes to this project will be documented in this file.
+## v3.0.0
 
-The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
-and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+Requires Drupal 11.5 and PHP 8.3 or later. Sites on Drupal 10 should stay on
+v0.8. There are no database updates. Clear caches after updating.
+
+UUIDs that are made from identifiers are the same as in v0.8.
+
+### Changed
+
+- New content whose UUID already belongs to other content is still not saved,
+  but forms now show a message instead of a database error. Migrations mark the
+  row as failed, as before, with a message that explains why.
+- The *Default Field Seed* plugin now works. Before, a field with one value gave
+  a random UUID, and fields with the same number of values, two or more, all
+  gave the same UUID. Check sites that set this plugin in configuration by hand:
+  their new content now gets seeded UUIDs.
+- The form accepts text, whole number and email fields, with a note that they do
+  not check for unique values. Before, it only accepted Typed Identifier fields.
+- The form checks that the plugin supports the field. Before, a Typed Identifier
+  field with the default plugin could be saved, but gave random UUIDs. Content
+  types with that combination show an error when they are next edited.
+- Fields that no plugin supports are no longer in the list.
+- Opening and saving the form no longer adds messages to the log.
+
+### For developers
+
+- Seed plugins use the PHP attribute `Drupal\yse_uuidv5_seeded_presave\Attribute\UUIDSeed`.
+  Plugins with the old annotation still work until Drupal 12.
+- The new service `yse_uuidv5_seeded_presave.generator` makes the UUIDs.
+- `FieldValidationService` has another constructor, and its unfinished support
+  for the Field Validation module is gone.
+
+### Added
+
+- A help topic, a new README and automated tests.
+
+---
+
+The entries below were written before the first tag. Their version numbers do
+not match the tags, which go from v0.5 to v0.8. Some of it was never built or
+has been replaced, such as the event subscriber.
 
 ## [2.0.0-alpha1] - 2025-11-02
 

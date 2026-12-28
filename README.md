@@ -1,68 +1,97 @@
 # YSE UUIDv5 Seeded Service
 
-A Drupal 10/11 module that automatically assigns UUIDv5 identifiers to nodes on creation, using field values as seed data.
+## Introduction
 
-## Features
+This module gives new content a UUID that is made from the value of a field,
+called the seed. The same content type and seed always give the same UUID, so
+the same person or thing has the same UUID on every site and after every
+import.
 
-- **Automatic UUID Generation**: Assigns UUIDv5 to nodes when they are created
-- **Per-Bundle Configuration**: Configure UUID generation separately for each content type
-- **Configurable Field-Based Seeds**: Use any field on your node as the UUID seed value
-- **Plugin-Based Architecture**: Extensible seed extraction with support for custom plugins
-- **Plugin Configuration**: Some plugins support additional configuration (e.g., weighted itemtype selection)
-- **Field Validation**: Automatic validation of field uniqueness constraints
-- **Symfony UID Support**: Uses `symfony/uid` for modern UUID v5 generation
+- The settings are separate for each content type.
+- The seed can be an identifier, such as an ORCID or NetID, or a plain field.
+- Other modules can add plugins that read the seed in another way.
+
+Only new content is changed. Existing content keeps its UUID.
+
+## Requirements
+
+- Drupal 11.5 or later, with the core Field and Node modules
+- PHP 8.3 or later
+- The `symfony/uid` library, which Composer installs
+
+To use identifiers as seeds, also install
+[Typed Identifier](https://github.com/slattery/typed_identifier).
+
+Sites on Drupal 10 should stay on version 0.8.
 
 ## Installation
 
-1. Place this module in your `modules` directory (e.g., `modules/custom/yse_uuidv5_seeded_presave`)
-2. Install dependencies: `composer require symfony/uid`
-3. Enable the module: `drush en yse_uuidv5_seeded_presave`
-4. For upgrades from v1.x: Run `drush updb` to migrate configuration
+Install as you would any custom Drupal module. If this repository is listed in
+your project's `composer.json`:
+
+```bash
+composer require slattery/yse_uuidv5_seeded_presave:^3.0
+drush pm:install yse_uuidv5_seeded_presave
+```
+
+When updating from version 0.8, read [CHANGELOG.md](CHANGELOG.md) first.
 
 ## Configuration
 
-Configuration for UUID generation is managed **per content type** on the content type edit form.
+Edit a content type at *Structure > Content types*, and open *New Node UUIDv5
+Assignment*. A new content type must be saved before a field can be selected.
 
-### Configuring UUID Generation for a Content Type
+| Setting | What it does |
+|---|---|
+| Enable | Turns seeds on for this content type |
+| UUID seed field | The field with the seed |
+| Seed extraction plugin | How the seed is read from the field |
 
-1. Navigate to **Structure > Content Types > [Your Content Type]**
-2. Look for the **"New Node UUIDv5 Assignment"** section in the additional settings
-3. Configure the following:
+People need the *Administer content types* permission.
 
-#### Enable UUID Generation
-Checkbox to enable/disable automatic UUID generation for this content type.
+### Plugins
 
-#### UUID Seed Field
-Select which field to use as the UUID seed value. Only fields with proven uniqueness constraints are available:
-- **typed_identifier** field with bundle-scoped uniqueness
-- Fields with bundle-scoped uniqueness validation rules (via field_validation module)
+- **Typed Identifier Seed** uses one identifier of a Typed Identifier field. Put
+  the types in order: the first type that the content has is used. If it has
+  several identifiers of that type, the last one is used. The uniqueness scope
+  of the field must be *Bundle*. Generic identifiers are left out by default.
+- **Default Field Seed** uses the values of a text, whole number or email field,
+  joined with hyphens. These fields do not check that their values are unique,
+  so choose one that identifies the content.
 
-#### Seed Extraction Plugin
-Choose the plugin that extracts the seed value:
-- **Default Field Seed** - Concatenates all field values with hyphens (works with single and multi-value fields)
-- **Typed Identifier Seed** - For `typed_identifier` fields, supports weighted itemtype priority
+### Values that were already used
 
-#### Plugin Configuration
-Some plugins provide additional configuration options (e.g., weight ordering for itemtypes). These appear dynamically based on the selected plugin.
+Two nodes can not have the same UUID. If the seed of new content gives a UUID
+that another node already has, the new content is not saved:
 
-## How It Works
+- Forms and JSON:API show a message with the ID of the other node.
+- Migrations mark the row as failed, record the reason and continue with the
+  next row. To see them, run `drush migrate:messages (migration)`.
+- Other code gets an `EntityStorageException`. Scripts that save many nodes must
+  catch it, or they stop at the first duplicate.
 
-1. When a new node is created matching a bundle with UUIDv5 generation enabled
-2. The configured seed extraction plugin extracts a value from the specified field
-3. A UUIDv5 is generated using:
-   - **Namespace**: The bundle machine name (e.g., `article`, `page`)
-   - **Name**: The seed value from the field
-4. The generated UUID is assigned to the node before it is saved
+This can happen even if the field checks for unique values:
 
-### UUID Generation Example
+- The UUID never changes after the content is created. If an identifier is
+  removed from a node, it stays in use until that node is deleted.
+- The type of the identifier is not part of the seed. A NetID and a UPI with the
+  same value give the same UUID.
 
-If the bundle is `article` and the seed value is `external-id-12345`, the module generates a deterministic UUID v5 from this combination. Any node in the `article` bundle with the same seed value will always have the same UUID.
+### Good to know
 
-## Plugin Development
+- Content without a seed gets a normal, random UUID, and a warning is logged.
+- A UUID that other code sets on new content is replaced, for example by an
+  import or JSON:API.
+- Every UUID that is made is logged with its seed. If seeds are sensitive, keep
+  this in mind for who can read the log.
 
-You can create custom seed extraction plugins by implementing the `@UUIDSeed` annotation and the `UUIDSeedInterface`.
+With the core Help module installed, see also
+`/admin/help/yse_uuidv5_seeded_presave`.
 
-### Example Custom Plugin with Configuration
+## Adding a plugin
+
+Create a class in `src/Plugin/UUIDSeed` of your module that implements
+`UUIDSeedInterface`, then clear caches:
 
 ```php
 <?php
@@ -70,176 +99,38 @@ You can create custom seed extraction plugins by implementing the `@UUIDSeed` an
 namespace Drupal\my_module\Plugin\UUIDSeed;
 
 use Drupal\Core\Entity\EntityInterface;
-use Drupal\Core\Form\FormStateInterface;
-use Drupal\Core\Plugin\PluginBase;
-use Drupal\yse_uuidv5_seeded_presave\Annotation\UUIDSeed;
-use Drupal\yse_uuidv5_seeded_presave\Plugin\UUIDSeed\UUIDSeedInterface;
+use Drupal\Core\StringTranslation\TranslatableMarkup;
+use Drupal\yse_uuidv5_seeded_presave\Attribute\UUIDSeed;
+use Drupal\yse_uuidv5_seeded_presave\Plugin\UUIDSeed\DefaultSeed;
 
 /**
- * Custom seed extraction plugin.
- *
- * @UUIDSeed(
- *   id = "custom_seed",
- *   label = @Translation("Custom Seed Extraction"),
- *   field_types = {"string", "string_long"}
- * )
+ * Uses a text field in lowercase as the seed.
  */
-class CustomSeed extends PluginBase implements UUIDSeedInterface {
-
-  /**
-   * {@inheritdoc}
-   */
-  public function getConfiguration() {
-    return $this->configuration;
-  }
-
-  /**
-   * {@inheritdoc}
-   */
-  public function setConfiguration(array $configuration) {
-    $this->configuration = $configuration + $this->defaultConfiguration();
-  }
-
-  /**
-   * {@inheritdoc}
-   */
-  public function defaultConfiguration() {
-    return ['prefix' => ''];
-  }
-
-  /**
-   * {@inheritdoc}
-   */
-  public function buildConfigurationForm(array $form, FormStateInterface $form_state) {
-    $form['prefix'] = [
-      '#type' => 'textfield',
-      '#title' => $this->t('Seed prefix'),
-      '#default_value' => $this->configuration['prefix'],
-    ];
-    return $form;
-  }
-
-  /**
-   * {@inheritdoc}
-   */
-  public function validateConfigurationForm(array &$form, FormStateInterface $form_state) {}
-
-  /**
-   * {@inheritdoc}
-   */
-  public function submitConfigurationForm(array &$form, FormStateInterface $form_state) {
-    $this->configuration['prefix'] = $form_state->getValue(['yse_uuidv5', 'plugin_configuration', 'config', 'prefix']);
-  }
+#[UUIDSeed(
+  id: 'my_module_lowercase',
+  label: new TranslatableMarkup('Lowercase text'),
+  field_types: ['string'],
+)]
+class LowercaseSeed extends DefaultSeed {
 
   /**
    * {@inheritdoc}
    */
   public function getSeed(EntityInterface $entity, string $field_name): ?string {
-    if (!$entity->hasField($field_name) || $entity->get($field_name)->isEmpty()) {
-      return NULL;
-    }
-    $value = $entity->get($field_name)->value;
-    return $this->configuration['prefix'] ? $this->configuration['prefix'] . '-' . $value : $value;
+    $seed = parent::getSeed($entity, $field_name);
+    return $seed === NULL ? NULL : mb_strtolower($seed);
   }
+
 }
 ```
 
-**Key points:**
-- Place this file at `src/Plugin/UUIDSeed/CustomSeed.php` in your module
-- Must implement both `UUIDSeedInterface` and `PluginBase`
-- Add `field_types` annotation to limit which field types work with this plugin
-- Configuration methods are used when plugin settings are saved from the admin form
-- After adding the plugin, clear caches: `drush cache:rebuild`
+Leave out `field_types` to support all fields. For plugins with settings, see
+`TypedIdentifierSeed`. Its values are in the form state under `yse_uuidv5`,
+`plugin_configuration`, `config`.
 
-## Architecture
+The UUID is version 5, with the nil UUID as namespace and `(content type):(seed)`
+as name.
 
-### Components
+## Maintainers
 
-- **Event Subscriber** (`NodeUuidSubscriber`) - Listens to entity presave events and assigns UUIDs
-- **Plugin Manager** (`UUIDSeedManager`) - Discovers and manages seed extraction plugins
-- **Plugin Interface** (`UUIDSeedInterface`) - Contract for seed extraction plugins (now configurable)
-- **Default Plugin** (`DefaultSeed`) - Built-in plugin for basic field extraction
-- **TypedIdentifier Plugin** (`TypedIdentifierSeed`) - Plugin for typed_identifier fields with weighted itemtypes
-- **Field Validation Service** (`FieldValidationService`) - Validates field uniqueness constraints
-- **Form Hooks** - Per-bundle configuration added to content type edit forms
-- **Configuration** - Per-bundle third_party_settings (no longer global)
-
-## Requirements
-
-- PHP 8.3+
-- Drupal 10 or 11
-- `symfony/uid` package (installed via composer)
-
-## Troubleshooting
-
-### No UUID assigned to new nodes
-
-1. Verify the module is enabled: `drush pm:list | grep yse_uuidv5_seeded_presave`
-2. Check configuration: Visit the content type edit form and enable UUID generation in the "New Node UUIDv5 Assignment" section
-3. Verify the field exists and is selected: The field selector shows only eligible fields
-4. Check the field has a value when the node is created
-5. Look at Drupal logs for any errors: `drush watchdog:show --type=yse_uuidv5_seeded_presave --count=20`
-
-### UUID generation failing
-
-- Ensure `symfony/uid` is installed: `composer show symfony/uid`
-- Verify the seed extraction plugin is available in the content type form
-- Check logs for plugin instantiation errors
-- Clear caches to refresh plugin discovery: `drush cache:rebuild`
-
-### v1.x to v2.0 Migration Issues
-
-After upgrading from v1.x, run the update hook:
-```bash
-drush updb
-```
-
-This automatically migrates global configuration to per-bundle settings. Verify settings were migrated correctly on each content type's edit form.
-
-## Configuration Storage
-
-- **v2.0**: Per-bundle third_party_settings in node type config (stored in `node.type.*` config entities)
-- **v1.x**: Global settings in `yse_uuidv5_seeded_presave.settings` (deprecated, auto-migrated)
-
-## Services
-
-The following services are registered:
-
-- `yse_uuidv5_seeded_presave.field_validation` - Field validation service
-- `yse_uuidv5_seeded_presave.node_uuid_subscriber` - Event subscriber for UUID assignment
-- `plugin.manager.yse_uuidv5_seeded_presave_uuid_seed` - Plugin manager for seed extraction
-
-## Permissions
-
-This module uses the following permissions:
-
-- `administer node types` - Required to configure UUID generation per content type (uses core permission)
-
-## API Reference
-
-### Event Hook Integration
-
-This module listens to `Drupal\Core\Entity\EntityTypeEvents::PRE_SAVE` events and operates before nodes are inserted into the database.
-
-### Configuration Keys
-
-```yaml
-yse_uuidv5_seeded_presave.settings:
-  bundles: []          # Array of node bundle machine names
-  field_name: ''       # Machine name of the field to use as seed
-  plugin_id: 'default' # ID of the seed extraction plugin
-```
-
-## Next Steps
-
-1. Read **[IMPLEMENTATION.md](IMPLEMENTATION.md)** for detailed technical architecture and troubleshooting
-2. For custom development, see the plugin example above
-3. For configuration details, visit the admin settings page
-
-## Support
-
-For issues or questions:
-
-1. Check the admin settings page to verify configuration
-2. Review logs: `drush watchdog:show --type=yse_uuidv5_seeded_presave`
-3. Consult [IMPLEMENTATION.md](IMPLEMENTATION.md) for technical details
+- [slattery](https://github.com/slattery)
