@@ -5,7 +5,8 @@ namespace Drupal\yse_uuidv5_seeded_presave\Plugin\UUIDSeed;
 use Drupal\Core\Entity\EntityInterface;
 use Drupal\Core\Form\FormStateInterface;
 use Drupal\Core\Plugin\PluginBase;
-use Drupal\yse_uuidv5_seeded_presave\Annotation\UUIDSeed;
+use Drupal\Core\StringTranslation\TranslatableMarkup;
+use Drupal\yse_uuidv5_seeded_presave\Attribute\UUIDSeed;
 
 /**
  * Typed Identifier seed plugin.
@@ -15,15 +16,12 @@ use Drupal\yse_uuidv5_seeded_presave\Annotation\UUIDSeed;
  *
  * Extracts seed values from typed_identifier fields using weighted
  * itemtype priority. Supports custom itemtype ranking for seed selection.
- *
- * TODO: Move to submodule that lists both modules as dependencies
- *
- * @UUIDSeed(
- *   id = "typed_identifier",
- *   label = @Translation("Typed Identifier Seed"),
- *   field_types = {"typed_identifier"}
- * )
  */
+#[UUIDSeed(
+  id: 'typed_identifier',
+  label: new TranslatableMarkup('Typed Identifier Seed'),
+  field_types: ['typed_identifier'],
+)]
 class TypedIdentifierSeed extends PluginBase implements UUIDSeedInterface {
 
   /**

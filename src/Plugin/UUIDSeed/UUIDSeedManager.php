@@ -5,12 +5,12 @@ namespace Drupal\yse_uuidv5_seeded_presave\Plugin\UUIDSeed;
 use Drupal\Core\Cache\CacheBackendInterface;
 use Drupal\Core\Extension\ModuleHandlerInterface;
 use Drupal\Core\Plugin\DefaultPluginManager;
+use Drupal\yse_uuidv5_seeded_presave\Attribute\UUIDSeed;
 
 /**
  * Manager for UUIDSeed plugins.
  *
- * Handles discovery and instantiation of UUIDSeed plugins. Uses annotation-based
- * discovery to find all available seed extraction plugins in the system.
+ * @method \Drupal\yse_uuidv5_seeded_presave\Plugin\UUIDSeed\UUIDSeedInterface createInstance($plugin_id, array $configuration = [])
  */
 class UUIDSeedManager extends DefaultPluginManager {
 
@@ -30,15 +30,17 @@ class UUIDSeedManager extends DefaultPluginManager {
       'Plugin/UUIDSeed',
       $namespaces,
       $module_handler,
-      'Drupal\yse_uuidv5_seeded_presave\Plugin\UUIDSeed\UUIDSeedInterface',
-      'Drupal\yse_uuidv5_seeded_presave\Annotation\UUIDSeed'
+      UUIDSeedInterface::class,
+      UUIDSeed::class,
+      // For plugins in other modules that still use annotations.
+      'Drupal\yse_uuidv5_seeded_presave\Annotation\UUIDSeed',
     );
 
     $this->setCacheBackend($cache_backend, 'yse_uuidv5_seeded_presave_uuid_seed_plugins');
   }
 
   /**
-   * Get plugins that support a given field type.
+   * Returns the plugins that support a given field type.
    *
    * @param string $field_type
    *   The field type (e.g., 'string', 'typed_identifier').

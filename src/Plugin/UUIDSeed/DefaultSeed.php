@@ -5,22 +5,20 @@ namespace Drupal\yse_uuidv5_seeded_presave\Plugin\UUIDSeed;
 use Drupal\Core\Entity\EntityInterface;
 use Drupal\Core\Form\FormStateInterface;
 use Drupal\Core\Plugin\PluginBase;
-use Drupal\yse_uuidv5_seeded_presave\Annotation\UUIDSeed;
+use Drupal\Core\StringTranslation\TranslatableMarkup;
+use Drupal\yse_uuidv5_seeded_presave\Attribute\UUIDSeed;
 
 /**
  * Default field seed plugin.
  *
  * Extracts seed values from entity fields by concatenating all field values
  * with hyphen separators. Works with single-value and multi-value fields.
- *
- * TODO: add field unigueness checks with dependencies
- *
- * @UUIDSeed(
- *   id = "default",
- *   label = @Translation("Default Field Seed"),
- *   field_types = {"string", "string_long", "text", "text_long", "integer", "email"}
- * )
  */
+#[UUIDSeed(
+  id: 'default',
+  label: new TranslatableMarkup('Default Field Seed'),
+  field_types: ['string', 'string_long', 'text', 'text_long', 'integer', 'email'],
+)]
 class DefaultSeed extends PluginBase implements UUIDSeedInterface {
 
   /**
